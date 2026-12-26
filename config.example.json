@@ -1,0 +1,8 @@
+{
+	"providers": {
+		"cloudflare": {
+			"baseUrl": "https://gateway.example.org",
+			"credentialFile": "~/.config/roam-cliproxy/cloudflare.json"
+		}
+	}
+}

@@ -4,11 +4,19 @@ import { serverRoot } from "../address.ts";
 import { parseCatalog, toModel } from "../catalog.ts";
 
 it("normalizes a bare host, API suffixes and reverse-proxy prefixes", () => {
-	assert.equal(serverRoot("127.0.0.1:8317"), "http://127.0.0.1:8317");
+	assert.equal(serverRoot("127.0.0.1:8317"), "https://127.0.0.1:8317");
 	for (const suffix of ["", "/", "/v1", "/backend-api//"]) {
 		assert.equal(serverRoot(` https://cpa.example/custom${suffix} `), "https://cpa.example/custom");
 	}
-	for (const address of ["", "ftp://cpa", "http://me:key@host", "https://host?key=a", "bad host", "https://host/#x"]) {
+	for (const address of [
+		"",
+		"http://cpa",
+		"ftp://cpa",
+		"http://me:key@host",
+		"https://host?key=a",
+		"bad host",
+		"https://host/#x",
+	]) {
 		assert.equal(serverRoot(address), undefined);
 	}
 });
@@ -46,11 +54,11 @@ it("maps CPA capabilities without accepting server-supplied request headers or d
 			},
 		],
 	});
-	const model = toModel("http://localhost:8317", entry);
+	const model = toModel("https://localhost:8317", entry);
 	assert.ok(model.type !== "classifier");
 	assert.equal(model.id, "gpt-local");
 	assert.equal(model.name, "My model");
-	assert.equal(model.baseUrl, "http://localhost:8317/backend-api/codex");
+	assert.equal(model.baseUrl, "https://localhost:8317/backend-api/codex");
 	assert.equal(model.headers, undefined);
 	assert.equal(model.maxTokens, 32768);
 	assert.equal(model.contextWindow, 256000);

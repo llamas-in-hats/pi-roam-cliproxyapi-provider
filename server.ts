@@ -24,7 +24,15 @@ import {
 	PromptCache,
 	TypedModelInfo,
 } from "@earendil-works/pi-roam/v1/providers";
-import { policyRefusal, runBlock, sameRuns, ThingBlocks, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	ConfigFiles,
+	policyRefusal,
+	runBlock,
+	sameRuns,
+	ThingBlocks,
+	Things,
+	thingServer,
+} from "@earendil-works/pi-roam/v1/server";
 import { CredentialFlows, CredentialSignIns, saveSignInCredential } from "@earendil-works/pi-roam/v1/server/auth";
 import {
 	CheckSchedule,
@@ -38,8 +46,10 @@ import {
 } from "@earendil-works/pi-roam/v1/server/providers";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { serverRoot } from "./address.ts";
-import { discover, Entry, toModel } from "./catalog.ts";
+import { discover, Entry, offeredModel, offeredModels } from "./catalog.ts";
 import { AccountId, CLIProxyAPI, PROVIDER, TIER_ENV, Tier } from "./contract.ts";
+import { fileDefinitions, serveFileProvider } from "./file-provider.ts";
+import { GatewayFile } from "./keeper.ts";
 import { messages } from "./messages.ts";
 import { cliproxyapiPlugin } from "./plugin.ts";
 
@@ -140,6 +150,8 @@ async function readKey(thing: Account, token: string, ctx: Context): Promise<str
 }
 
 export default defineFacet((host, self) => {
+	self.contribute(ConfigFiles, [GatewayFile]);
+	serveFileProvider(host);
 	self.contribute(CredentialFlows, [
 		{
 			flow,
@@ -153,9 +165,8 @@ export default defineFacet((host, self) => {
 		const summaries = object.derive([connection.value], ([{ root, entries }]) => {
 			const chat = [],
 				typed = [];
-			for (const entry of entries) {
-				const model = toModel(root, entry);
-				if (model.type === "classifier") typed.push(typedModelInfo(model));
+			for (const model of offeredModels(root, entries)) {
+				if (model.type === "classifier" || model.type === "image") typed.push(typedModelInfo(model));
 				else chat.push(modelInfo(model));
 			}
 			return { chat, typed };
@@ -196,13 +207,14 @@ export default defineFacet((host, self) => {
 			typed: object.derive([summaries], ([{ typed }]) => typed),
 			definition: async ({ model }) => {
 				const { root, entries } = connection.value.value;
-				const found = entries.find(({ id }) => id === model);
-				return found ? modelDefinition(toModel(root, found)) : null;
+				const found = offeredModel(root, entries, model);
+				return found ? modelDefinition(found) : null;
 			},
 			refresh: (_args, ctx) => refresh(ctx),
 		};
 	});
 	self.contribute(ModelDefinitions, [
+		fileDefinitions,
 		{
 			kind: CLIProxyAPI.name,
 			definition: async (provider, model, ctx) => {
@@ -266,10 +278,14 @@ export default defineFacet((host, self) => {
 				address: () => object.derive([connection.value], ([{ root }]) => root),
 				tier: () => speed.value,
 				setTier: ({ tier }, ctx) => speed.update(() => tier, ctx),
-				authorize: async (_args, ctx) => ({
-					auth: { apiKey: await readKey(thing, connection.value.value.token, ctx) },
-					env: { [TIER_ENV]: speed.value.value },
-				}),
+				authorize: async (_args, ctx) => {
+					const { root, token } = connection.value.value;
+					if (!root.startsWith("https://")) throw invalid("args", "cliproxyapi: HTTPS required");
+					return {
+						auth: { apiKey: await readKey(thing, token, ctx) },
+						env: { [TIER_ENV]: speed.value.value },
+					};
+				},
 				startSignIn: async (_args, ctx) => {
 					const signIns = await ctx.get(CredentialSignIns, { person: personOf(caller) });
 					return signIns.start({ flow, method: "api_key", thing }, ctx);

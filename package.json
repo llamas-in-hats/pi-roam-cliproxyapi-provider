@@ -1,6 +1,7 @@
 {
 	"name": "pi-roam-cliproxyapi-provider",
 	"version": "0.1.0",
+	"private": true,
 	"type": "module",
 	"exports": {
 		"./contract": "./contract.ts"
@@ -24,24 +25,28 @@
 		"version": "node scripts/sync-version.mjs",
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
+		"test": "node scripts/test.mjs",
 		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/page --test --test-timeout=120000 --test-force-exit \"test/*.test.tsx\""
 	},
-	"description": "CLIProxyAPI model discovery and Responses streaming for Pi Roam",
+	"description": "HTTPS CLIProxyAPI for Pi Roam with file-managed credentials, Cloudflare Access and native image generation.",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/ipfans/pi-roam-cliproxyapi-provider.git"
+		"url": "git+https://github.com/llamas-in-hats/pi-roam-cliproxyapi-provider.git"
 	},
 	"license": "SEE LICENSE IN LICENSE",
 	"files": [
 		"*.ts",
 		"*.tsx",
 		"plugin.json",
+		"config.example.json",
 		"tsconfig.json",
 		"README.md",
 		"README.zh-Hans.md",
 		"CHANGELOG.md",
 		"LICENSE",
 		"THIRD_PARTY_NOTICES.md"
+	],
+	"keywords": [
+		"pi-roam-plugin"
 	]
 }

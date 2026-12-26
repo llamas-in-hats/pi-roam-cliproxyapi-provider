@@ -1,5 +1,7 @@
 # pi-roam-cliproxyapi-provider
 
+此分支基于 ipfans 0.1.0，仅支持 HTTPS，支持 Cloudflare Access（请参阅英文版配置指南），新增原生 `gpt-image-2.6` 文生图（请求低质量 1024×1024 PNG，实际可返回 1254×1254 等边长不超过 2048 的正方形图片）。本分支请使用 `pi-roam plugin install git:github.com/llamas-in-hats/pi-roam-cliproxyapi-provider`。以下安装与发布说明适用于上游版本。
+
 [English](./README.md) | **简体中文**
 
 为 **Pi Roam** 添加原生模型提供商。连接 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 后，模型自动出现在会话的模型选择器中，无需手写 `models.json`。支持流式对话、工具调用、图像输入、推理等级和服务等级。
@@ -24,7 +26,7 @@ pi-roam plugin install npm:pi-roam-cliproxyapi-provider
 
 ## 地址和接口
 
-默认值为 `http://127.0.0.1:8317`。也可填 `127.0.0.1:8317`、以 `/v1` 或 `/backend-api` 结尾的地址，或带反向代理路径前缀的地址，如 `https://gateway.example/cpa/v1`。后者的根路径是 `https://gateway.example/cpa`。
+默认值为 `https://127.0.0.1:8317`。也可填 `127.0.0.1:8317`、以 `/v1` 或 `/backend-api` 结尾的地址，或带反向代理路径前缀的地址，如 `https://gateway.example/cpa/v1`。后者的根路径是 `https://gateway.example/cpa`。
 
 | 用途 | 根路径下的接口 |
 | --- | --- |
@@ -32,7 +34,7 @@ pi-roam plugin install npm:pi-roam-cliproxyapi-provider
 | 聊天、图像输入和工具调用 | `POST /backend-api/codex/responses`（SSE） |
 | `supports_decisions` 分类模型 | `POST /v1/decisions` |
 
-请求使用 `Authorization: Bearer …`。请只连接可信网关，非本机服务建议用 HTTPS。地址不允许内嵌凭据、查询参数或片段；请求不跟随重定向。密钥由 Roam 的 Auth 和 Secrets 管理，模型缓存只保存模型元数据。每个提供商有独立的地址、凭据和服务等级。为避免把已有密钥发到其他服务器，换地址请新建提供商。
+请求使用 `Authorization: Bearer …`。请只连接可信网关，仅支持 HTTPS，支持 Cloudflare Access（请参阅英文版配置指南）。地址不允许内嵌凭据、查询参数或片段；请求不跟随重定向。密钥由 Roam 的 Auth 和 Secrets 管理，模型缓存只保存模型元数据。每个提供商有独立的地址、凭据和服务等级。为避免把已有密钥发到其他服务器，换地址请新建提供商。
 
 ## 行为与排查
 

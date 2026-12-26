@@ -9,7 +9,10 @@ import {
 import { thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { CLIProxyAPI, PROVIDER, TIER_ENV } from "./contract.ts";
+import { FileProvider } from "./file-contract.ts";
+import { generateImages } from "./images.ts";
 import { codexPayload } from "./responses.ts";
+import { accessHeaders, BINDING, boundOrigin } from "./routes.ts";
 
 function clean(message: string, key: string | undefined) {
 	if (!key) return message;
@@ -18,10 +21,10 @@ function clean(message: string, key: string | undefined) {
 }
 
 // A third-party provider, unlike a built-in one, is responsible for its own error redaction.
-async function* redact(events: AsyncIterable<AssistantMessageEvent>, key?: string) {
+async function* redact(events: AsyncIterable<AssistantMessageEvent>, key?: string, secrets: string[] = []) {
 	for await (const event of events) {
 		if (event.type === "error" && event.error.errorMessage) {
-			const message = clean(event.error.errorMessage, key);
+			const message = secrets.reduce(clean, clean(event.error.errorMessage, key));
 			const errorMessage = /closed network connection/i.test(message) ? `Network error: ${message}` : message;
 			yield { ...event, error: { ...event.error, errorMessage } };
 		} else yield event;
@@ -40,16 +43,29 @@ export async function requests(): Promise<Provider> {
 			return lazyStream(
 				model,
 				async () => {
+					const secrets = Object.values(accessHeaders(options?.headers));
+					const root = boundOrigin(options?.headers);
+					const headers = Object.fromEntries(
+						Object.entries(options?.headers ?? {}).filter(([name]) => name.toLowerCase() !== BINDING),
+					);
+					const expected = secrets.length ? `${root}/v1` : `${root}/backend-api/codex`;
 					const events = api[method](model, context, {
 						...options,
-						headers: { "OpenAI-Beta": "responses=experimental", ...options?.headers },
-						fetch: (url, init) => send(url, { ...init, redirect: "error" }),
+						headers: { "OpenAI-Beta": "responses=experimental", ...headers },
+						fetch: (url, init) => {
+							if (
+								(root || secrets.length) &&
+								(!root || model.baseUrl !== expected || String(url) !== `${expected}/responses`)
+							)
+								throw new Error("Unexpected Access destination");
+							return send(url, { ...init, redirect: "error" });
+						},
 						onPayload: async (payload, target) => {
 							const next = await options?.onPayload?.(payload, target);
 							return codexPayload(next === undefined ? payload : next, tier);
 						},
 					});
-					return redact(events, options?.apiKey);
+					return redact(events, options?.apiKey, secrets);
 				},
 				undefined,
 				options?.signal,
@@ -63,13 +79,24 @@ export async function requests(): Promise<Provider> {
 		getModels: () => [], // Pi Roam supplies the models and the request's auth from the held thing.
 		stream: run("stream"),
 		streamSimple: run("streamSimple"),
+		generateImages,
 		classify: async (model, context, options) => {
+			if (Object.keys(accessHeaders(options?.headers)).length)
+				throw new Error("Decisions unavailable through Access");
 			const classify = (await loadProvider("openai"))?.classify;
 			if (!classify) throw new Error("Missing OpenAI Decisions adapter");
 			const send = options?.fetch ?? globalThis.fetch;
+			const root = boundOrigin(options?.headers);
 			const result = await classify(model, context, {
 				...options,
-				fetch: (url, init) => send(url, { ...init, redirect: "error" }),
+				headers: Object.fromEntries(
+					Object.entries(options?.headers ?? {}).filter(([name]) => name.toLowerCase() !== BINDING),
+				),
+				fetch: (url, init) => {
+					if (root && (model.baseUrl !== `${root}/v1` || String(url) !== `${root}/v1/decisions`))
+						throw new Error("Unexpected gateway destination");
+					return send(url, { ...init, redirect: "error" });
+				},
 			});
 			return result.errorMessage ? { ...result, errorMessage: clean(result.errorMessage, options?.apiKey) } : result;
 		},
@@ -78,5 +105,9 @@ export async function requests(): Promise<Provider> {
 
 export default defineFacet((_host, self) => {
 	thingHarness(self, CLIProxyAPI);
-	self.contribute(ModelProviderCode, [{ kind: CLIProxyAPI.name, load: requests }]);
+	thingHarness(self, FileProvider);
+	self.contribute(ModelProviderCode, [
+		{ kind: CLIProxyAPI.name, load: requests },
+		{ kind: FileProvider.name, load: requests },
+	]);
 });

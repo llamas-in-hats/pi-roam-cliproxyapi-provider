@@ -3,7 +3,7 @@
 	"name": "com.acgso.cliproxyapi",
 	"version": "0.1.0",
 	"title": "pi-roam-cliproxyapi-provider",
-	"description": "Discover and use CLIProxyAPI models in Pi Roam.",
+	"description": "HTTPS CLIProxyAPI for Pi Roam with file-managed credentials, Cloudflare Access and native image generation.",
 	"icon": "key",
 	"requires": ["pi.providers", "pi.auth", "pi.secrets", "pi.harness"]
 }

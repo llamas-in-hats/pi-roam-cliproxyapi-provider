@@ -22,6 +22,7 @@ import { ModelsRefreshedRow, ModelsRow, PromptCacheSettings } from "@earendil-wo
 import { useState } from "react";
 import { DEFAULT_ADDRESS, serverRoot } from "./address.ts";
 import { CLIProxyAPI, type Tier } from "./contract.ts";
+import { FileProvider } from "./file-contract.ts";
 import { messages } from "./messages.ts";
 
 const flow = flowOf(CLIProxyAPI);
@@ -137,6 +138,38 @@ export default defineFacet((_host, self) => {
 			},
 		},
 		settings: { read, component: Settings },
+	});
+	thingPage(self, FileProvider, {
+		title: messages.message("title"),
+		icon: NeurologyIcon,
+		views: [],
+		configuration: true,
+		settings: {
+			read,
+			component: function FileSettings({ thing, held, readOnly }) {
+				const { info, models, modelsRefreshedAt, promptCache } = held.data;
+				const manage = readOnly ? undefined : held.can.manage;
+				const refresh = useAction(manage);
+				return (
+					<Stack align="stretch" gap="small">
+						<RowList>
+							<ModelsRow providerName={info.providerName} models={models.rows} />
+							<ModelsRefreshedRow
+								refreshedAt={modelsRefreshedAt}
+								refresh={
+									manage && {
+										pending: refresh.pending,
+										run: () => void refresh.run((ctx) => manage.refreshModels({}, ctx)),
+									}
+								}
+							/>
+						</RowList>
+						<ErrorLine text={refresh.error} />
+						<PromptCacheSettings provider={thing} promptCache={promptCache} set={manage?.setPromptCache} />
+					</Stack>
+				);
+			},
+		},
 	});
 	self.contribute(Translations, messages.translations);
 });

@@ -170,3 +170,30 @@ it("converts streamed tool calls and carries the selected reasoning effort and s
 	assert.equal(call.name, "lookup");
 	assert.deepEqual(call.arguments, {});
 });
+
+it("blocks stale destinations before sending file-managed credentials", async () => {
+	const provider = await requests();
+	for (const edge of [false, true]) {
+		const model = toModel("https://old.example", parseCatalog([{ id: "gpt-test" }])[0], edge);
+		assert.ok(model.type !== "classifier");
+		let calls = 0;
+		const stream = provider.streamSimple(
+			model,
+			normalizeContext({ messages: [{ role: "user", content: "Hello", timestamp: 1 }] }),
+			{
+				apiKey: key,
+				headers: {
+					"x-pi-cliproxy-origin": "https://new.example",
+					...(edge ? { "CF-Access-Client-Secret": "fake-secret", "CF-Access-Client-Id": "fake.access" } : {}),
+				},
+				maxRetries: 0,
+				fetch: async () => {
+					calls++;
+					return new Response(null, { status: 401 });
+				},
+			},
+		);
+		assert.equal((await stream.result()).stopReason, "error");
+		assert.equal(calls, 0);
+	}
+});

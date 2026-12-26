@@ -1,8 +1,11 @@
 // CLIProxyAPI catalog rules adapted from router-for-me/pi-cliproxyapi-provider v1.5.3 (MIT).
 import { arr, bool, int, invalid, type Model, num, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { loadProvider, type ModelTypeMap } from "@earendil-works/pi-roam/v1/server";
+import { boundedJson } from "./bounded-json.ts";
 import { PROVIDER } from "./contract.ts";
+import { IMAGE_API, IMAGE_ID } from "./image-model.ts";
 import { messages } from "./messages.ts";
+import { accessHeaders, boundOrigin } from "./routes.ts";
 
 const rates = { input: num(), output: num(), cacheRead: num(), cacheWrite: num() };
 const Cost = obj({ ...rates, imageOutput: opt(num()), tiers: opt(arr(obj({ ...rates, inputTokensAbove: num() }))) });
@@ -48,6 +51,7 @@ export function parseCatalog(payload: unknown): Entry[] {
 		const id = text(row.slug) || text(row.id);
 		if (!id || entries.has(id)) continue;
 		recognized = true;
+		if (isImageId(id) || isImageId(text(row.id))) continue;
 		const classifier = row.supports_decisions === true;
 		if (!classifier && text(row.visibility).toLowerCase() === "hide") continue;
 		const efforts = new Set<string>();
@@ -91,12 +95,23 @@ async function addPrices(entries: Entry[]): Promise<void> {
 	}
 }
 
-export async function discover(root: string, key: string, signal?: AbortSignal): Promise<Entry[]> {
+export async function discover(
+	root: string,
+	key: string,
+	signal?: AbortSignal,
+	headers?: Record<string, string>,
+): Promise<Entry[]> {
+	if (!root.startsWith("https://")) throw invalid("args", "cliproxyapi: HTTPS required");
+	if (headers && boundOrigin(headers) !== root) throw invalid("args", "Unexpected Access destination");
 	const timeout = AbortSignal.timeout(60_000);
 	let response: Response;
 	try {
 		response = await fetch(`${root}/v1/models?client_version=pi`, {
-			headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+			headers: {
+				...(boundOrigin(headers) === root ? accessHeaders(headers) : {}),
+				Authorization: `Bearer ${key}`,
+				Accept: "application/json",
+			},
 			redirect: "error",
 			signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 		});
@@ -112,14 +127,14 @@ export async function discover(root: string, key: string, signal?: AbortSignal):
 				status === 401 || status === 403 ? messages.message("unauthorized") : messages.message("http", status),
 		});
 	}
-	const entries = parseCatalog(await response.json().catch(() => null));
+	const entries = parseCatalog(await boundedJson(response, 8 * 1024 * 1024).catch(() => null));
 	await addPrices(entries);
-	return entries;
+	return Object.keys(accessHeaders(headers)).length ? entries.filter((e) => !e.classifier) : entries;
 }
 
 export type Chat = Model<"openai-responses"> & { cpaFast: boolean };
 
-export function toModel(root: string, entry: Entry): Chat | ModelTypeMap["classifier"] {
+export function toModel(root: string, entry: Entry, edge = false): Chat | ModelTypeMap["classifier"] {
 	const { id, name, contextWindow, maxTokens, efforts, cost } = entry;
 	const input: ("text" | "image")[] = entry.image ? ["text", "image"] : ["text"];
 	const common = { id, name, provider: PROVIDER, contextWindow, input, cost };
@@ -130,7 +145,7 @@ export function toModel(root: string, entry: Entry): Chat | ModelTypeMap["classi
 	return {
 		...common,
 		api: "openai-responses",
-		baseUrl: `${root}/backend-api/codex`,
+		baseUrl: edge ? `${root}/v1` : `${root}/backend-api/codex`,
 		maxTokens,
 		reasoning,
 		...(reasoning ? { thinkingLevelMap } : {}),
@@ -141,4 +156,37 @@ export function toModel(root: string, entry: Entry): Chat | ModelTypeMap["classi
 			supportsLongCacheRetention: false,
 		},
 	};
+}
+
+function isImageId(id: string) {
+	return /^gpt-image-/i.test(id.trim());
+}
+
+// A static typed offer: the gateway's Codex discovery may omit image generation entirely.
+// Filter cached 0.1.0 entries too, without changing the persisted Connection schema.
+export function imageModel(root: string): ModelTypeMap["image"] {
+	return {
+		type: "image",
+		id: IMAGE_ID,
+		name: "GPT Image 2.6",
+		api: IMAGE_API,
+		provider: PROVIDER,
+		baseUrl: `${root}/v1`,
+		input: ["text"],
+		output: ["image"],
+		cost: FREE,
+	};
+}
+
+export function offeredModels(root: string, entries: readonly Entry[], edge = false) {
+	if (!root.startsWith("https://")) return [];
+	return [...entries.filter((e) => !isImageId(e.id)).map((e) => toModel(root, e, edge)), imageModel(root)];
+}
+
+export function offeredModel(root: string, entries: readonly Entry[], id: string, edge = false) {
+	if (!root.startsWith("https://")) return;
+	if (id === IMAGE_ID) return imageModel(root);
+	if (isImageId(id)) return;
+	const found = entries.find((entry) => entry.id === id);
+	return found && toModel(root, found, edge);
 }

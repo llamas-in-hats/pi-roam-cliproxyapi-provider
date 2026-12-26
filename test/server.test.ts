@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
-import { createServer } from "node:http";
+import { copyFile, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -21,48 +21,53 @@ it("loads in a real isolated Roam server, signs in, publishes models and refresh
 	];
 	let catalog = original;
 	let request: { model: string; service_tier: string; stream: boolean; input: { role: string }[] } | undefined;
-	const proxy = createServer(async (req, res) => {
-		if (
-			req.url === "/prefix/backend-api/codex/responses" &&
-			req.method === "POST" &&
-			req.headers.authorization === `Bearer ${key}`
-		) {
-			let raw = "";
-			for await (const chunk of req) raw += chunk;
-			request = JSON.parse(raw);
-			res.writeHead(200, { "Content-Type": "text/event-stream" });
-			const item = {
-				type: "message",
-				id: "msg_demo",
-				role: "assistant",
-				status: "completed",
-				content: [{ type: "output_text", text: "Hello from CPA", annotations: [] }],
-			};
-			for (const event of [
-				{
-					type: "response.output_item.added",
-					output_index: 0,
-					item: { ...item, content: [], status: "in_progress" },
-				},
-				{ type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "Hello from CPA" },
-				{ type: "response.output_item.done", output_index: 0, item },
-				{ type: "response.completed", response: { id: "resp_demo", status: "completed", output: [item] } },
-			])
-				res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-			return res.end();
-		}
-		if (req.url !== "/prefix/v1/models?client_version=pi") return res.writeHead(404).end();
-		if (req.headers.authorization !== `Bearer ${key}`)
-			return res.writeHead(401).end(`error: ${req.headers.authorization}`);
-		res.setHeader("Content-Type", "application/json");
-		res.end(JSON.stringify({ models: catalog }));
-	});
+	const dir = process.env.CPA_TEST_TLS_DIR;
+	assert.ok(dir, "Run npm test to create a temporary TLS fixture");
+	const proxy = createServer(
+		{ key: await readFile(join(dir, "key.pem")), cert: await readFile(join(dir, "cert.pem")) },
+		async (req, res) => {
+			if (
+				req.url === "/prefix/backend-api/codex/responses" &&
+				req.method === "POST" &&
+				req.headers.authorization === `Bearer ${key}`
+			) {
+				let raw = "";
+				for await (const chunk of req) raw += chunk;
+				request = JSON.parse(raw);
+				res.writeHead(200, { "Content-Type": "text/event-stream" });
+				const item = {
+					type: "message",
+					id: "msg_demo",
+					role: "assistant",
+					status: "completed",
+					content: [{ type: "output_text", text: "Hello from CPA", annotations: [] }],
+				};
+				for (const event of [
+					{
+						type: "response.output_item.added",
+						output_index: 0,
+						item: { ...item, content: [], status: "in_progress" },
+					},
+					{ type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "Hello from CPA" },
+					{ type: "response.output_item.done", output_index: 0, item },
+					{ type: "response.completed", response: { id: "resp_demo", status: "completed", output: [item] } },
+				])
+					res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+				return res.end();
+			}
+			if (req.url !== "/prefix/v1/models?client_version=pi") return res.writeHead(404).end();
+			if (req.headers.authorization !== `Bearer ${key}`)
+				return res.writeHead(401).end(`error: ${req.headers.authorization}`);
+			res.setHeader("Content-Type", "application/json");
+			res.end(JSON.stringify({ models: catalog }));
+		},
+	);
 	proxy.listen(0, "127.0.0.1");
 	await once(proxy, "listening");
 	t.after(() => proxy.close());
 	const at = proxy.address();
 	assert.ok(at && typeof at !== "string");
-	const root = `http://127.0.0.1:${at.port}/prefix`;
+	const root = `https://127.0.0.1:${at.port}/prefix`;
 	// Load the source without node_modules: nested built-ins overlap the test server's own plugins.
 	const plugin = await mkdtemp(join(tmpdir(), "test-cliproxyapi-"));
 	t.after(() => rm(plugin, { recursive: true, force: true }));

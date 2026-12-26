@@ -3,3 +3,9 @@ coverage/
 .DS_Store
 .env*
 *.tgz
+
+# Local provider credentials and config
+cloudflare.json
+cliproxyapi.json
+com.acgso.cliproxyapi.json
+*.pem
